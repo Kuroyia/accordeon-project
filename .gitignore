@@ -1,0 +1,22 @@
+# Videos sources : lourdes (127 Mo) et personnelles. A garder en local.
+videos/
+
+# Dataset Roboflow : 2 Go, 48 000 fichiers, retelechargeable en une commande
+# (voir train.py --roboflow). Ecarte apres mesure : 0 detection sur nos clips.
+datasets/
+
+# Sorties generees : JSON de detections, rapports HTML, vignettes encodees.
+# Tout se regenere depuis les scripts de lectures/.
+runs/
+
+# Poids YOLO : retelecharges automatiquement par Ultralytics au besoin.
+*.pt
+*.mlpackage/
+*.onnx
+
+# Entrainements Ultralytics
+runs/detect/
+
+__pycache__/
+*.pyc
+.venv/

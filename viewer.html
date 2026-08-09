@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ordre du paquet</title>
+<style>
+:root {
+  --fond:#faf9f7; --carte:#fff; --texte:#1a1a1a; --doux:#6b6b6b;
+  --bord:#e2e0dc; --ok:#2e7d55; --alerte:#b45309; --vide:#c9c5be;
+  --rouge:#c0392b; --noir:#1a1a1a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond:#16161a; --carte:#1f1f25; --texte:#f0efec; --doux:#a3a09a;
+    --bord:#32323a; --ok:#4ade80; --alerte:#fbbf24; --vide:#4a4a52;
+    --rouge:#f87171; --noir:#f0efec;
+  }
+}
+* { box-sizing:border-box; }
+body { background:var(--fond); color:var(--texte); margin:0;
+  padding:2rem 1.25rem 4rem;
+  font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-text-size-adjust:100%; }
+.wrap { max-width:1100px; margin:0 auto; }
+h1 { font-size:1.5rem; margin:0 0 .25rem; letter-spacing:-.01em; }
+.sous { color:var(--doux); margin:0 0 1.75rem; font-size:.9rem; }
+.stats { display:flex; flex-wrap:wrap; gap:.75rem; margin-bottom:2rem; }
+.stat { background:var(--carte); border:1px solid var(--bord); border-radius:10px;
+  padding:.7rem 1.1rem; min-width:104px; flex:1 1 104px; }
+.stat b { display:block; font-size:1.6rem; font-weight:600; letter-spacing:-.02em; }
+.stat span { color:var(--doux); font-size:.75rem; text-transform:uppercase;
+  letter-spacing:.04em; }
+.stat.ok b { color:var(--ok); }
+.stat.warn b { color:var(--alerte); }
+ul.grille { list-style:none; margin:0 0 2.5rem; padding:0; display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:.6rem; }
+.carte { background:var(--carte); border:1px solid var(--bord); border-radius:10px;
+  padding:.5rem; text-align:center; position:relative; }
+.carte.incertaine { border-color:var(--alerte); }
+.carte.deduite { border-style:dashed; }
+.carte.vide { background:transparent; border-style:dashed; border-color:var(--vide); }
+.pos { position:absolute; top:.35rem; left:.45rem; font-size:.7rem;
+  color:var(--doux); font-variant-numeric:tabular-nums; }
+.vign { height:74px; display:flex; align-items:center; justify-content:center;
+  overflow:hidden; margin:.4rem 0 .3rem; }
+.vign img { max-height:74px; max-width:100%; border-radius:5px; }
+.sansimg, .trou { color:var(--vide); font-size:.68rem; }
+.trou { font-size:2rem; height:74px; display:flex; align-items:center;
+  justify-content:center; margin:.4rem 0 .3rem; }
+.nom { font-size:1.5rem; font-weight:600; line-height:1.1; letter-spacing:-.02em; }
+.nom.rouge { color:var(--rouge); }
+.nom.noir { color:var(--noir); }
+.sym { margin-left:.1em; }
+.jauge { height:3px; background:var(--bord); border-radius:2px;
+  margin:.5rem 0 .35rem; overflow:hidden; }
+.jauge span { display:block; height:100%; background:var(--ok); }
+.carte.incertaine .jauge span { background:var(--alerte); }
+.etiq { font-size:.68rem; color:var(--doux); }
+h2 { font-size:1rem; margin:2rem 0 .6rem; }
+.bloc { background:var(--carte); border:1px solid var(--bord); border-radius:10px;
+  padding:.4rem 1.1rem; }
+.bloc p { margin:.7rem 0; font-size:.9rem; }
+.liste { margin:.4rem 0 .8rem 1.1rem; padding:0; font-size:.87rem; color:var(--doux); }
+.note, .legende { color:var(--doux); font-size:.82rem; }
+.legende { margin:0 0 1.5rem; }
+.legende b { color:var(--texte); font-weight:600; }
+.depot { border:2px dashed var(--bord); border-radius:14px; padding:3rem 1.5rem;
+  text-align:center; color:var(--doux); }
+.depot.actif { border-color:var(--ok); color:var(--texte); }
+.depot h2 { margin:0 0 .5rem; font-size:1.1rem; color:var(--texte); }
+.depot input { margin-top:1rem; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script>
+// Remplace par report.py lors de la generation d'un instantane autonome.
+// Laisse a null, la page attend qu'on lui depose un ordre.json.
+var DONNEES = null; //__DONNEES__
+
+var SYMBOLES = { S:["♠","noir"], C:["♣","noir"],
+                 H:["♥","rouge"], D:["♦","rouge"] };
+var SEUIL = 0.6;
+
+function ech(s) {
+  return String(s).replace(/[&<>"]/g, function (c) {
+    return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c];
+  });
+}
+
+function nomCarte(cls) {
+  var d = SYMBOLES[cls.slice(-1)];
+  return d ? [cls.slice(0, -1), d[0], d[1]] : [cls, "", "noir"];
+}
+
+function carteHTML(s, vignette) {
+  if (s.cls === null) {
+    return '<li class="carte vide"><div class="pos">' + s.pos + '</div>' +
+           '<div class="trou">?</div><div class="etiq">case vide</div></li>';
+  }
+  var n = nomCarte(s.cls), conf = s.conf || 0;
+  var deduite = (s.raison || "").indexOf("deduite") === 0;
+  var cls = "carte" + (conf >= SEUIL ? "" : " incertaine") + (deduite ? " deduite" : "");
+  var img = vignette ? '<img src="' + vignette + '" alt="' + ech(s.cls) + '">'
+                     : '<div class="sansimg">pas de vignette</div>';
+  var vu = deduite ? "par elimination"
+                   : (s.passes_vues || 0) + "/" + (s.passes_total || 0) + " passes";
+  return '<li class="' + cls + '"><div class="pos">' + s.pos + '</div>' +
+         '<div class="vign">' + img + '</div>' +
+         '<div class="nom ' + n[2] + '">' + ech(n[0]) +
+         '<span class="sym">' + n[1] + '</span></div>' +
+         '<div class="jauge"><span style="width:' + (conf * 100).toFixed(0) + '%"></span></div>' +
+         '<div class="etiq">' + conf.toFixed(2) + ' &middot; ' + vu + '</div></li>';
+}
+
+function rendre(d) {
+  var vign = d.vignettes || {};
+  var seq = d.sequence, cov = d.couverture, n = d.n_passes;
+  var incertaines = seq.filter(function (s) {
+    return s.cls && (s.conf || 0) < SEUIL;
+  }).length;
+
+  var alertes = [];
+  if ((d.manquantes || []).length) {
+    alertes.push("<p><b>Jamais vues</b> &mdash; absentes de toutes les passes : " +
+                 ech(d.manquantes.join(", ")) + ".</p>");
+  }
+  if ((d.contradictions || []).length) {
+    var li = d.contradictions.slice(0, 12).map(function (c) {
+      return "<li>" + ech(c.paire[0]) + " / " + ech(c.paire[1]) + " : " +
+             c.avant.toFixed(0) + " passe(s) dans un sens, " +
+             c.apres.toFixed(0) + " dans l'autre</li>";
+    }).join("");
+    alertes.push("<p><b>Contradictions</b> &mdash; des passes se contredisent sur " +
+      "l'ordre :</p><ul class='liste'>" + li + "</ul>" + (n === 2 ?
+      "<p class='note'>Avec 2 passes une contradiction est un match nul, tranche " +
+      "par defaut. Une 3<sup>e</sup> passe la reglerait vraiment.</p>" : ""));
+  }
+  if (d.n_paires_non_resolues) {
+    alertes.push("<p><b>" + d.n_paires_non_resolues + " paires jamais vues " +
+      "ensemble</b> &mdash; leur ordre relatif n'est pas garanti.</p>");
+  }
+  if (!alertes.length) alertes.push("<p>Aucune anomalie signalee.</p>");
+
+  document.getElementById("app").innerHTML =
+    '<h1>Ordre du paquet</h1><p class="sous">' + n + " passe" + (n > 1 ? "s" : "") +
+    " fusionnee" + (n > 1 ? "s" : "") + ". Vignettes prises sur la frame la plus " +
+    'nette de chaque carte.</p><div class="stats">' +
+    '<div class="stat ok"><b>' + cov.placees + "</b><span>placees</span></div>" +
+    '<div class="stat"><b>' + (cov.deck || 0) + "</b><span>attendues</span></div>" +
+    '<div class="stat ok"><b>' + cov.fiables + "</b><span>fiables</span></div>" +
+    '<div class="stat warn"><b>' + incertaines + "</b><span>incertaines</span></div>" +
+    '<div class="stat warn"><b>' + cov.vides + "</b><span>cases vides</span></div></div>" +
+    '<p class="legende"><b>Bordure orange</b> = confiance sous ' + SEUIL.toFixed(1) +
+    ", a verifier. <b>Pointilles</b> = case vide ou carte deduite par elimination. " +
+    "La barre sous chaque carte est son score de confiance.</p>" +
+    '<ul class="grille">' +
+    seq.map(function (s) { return carteHTML(s, vign[s.cls]); }).join("") +
+    "</ul><h2>Points a verifier</h2><div class='bloc'>" + alertes.join("") + "</div>" +
+    "<h2>Passes utilisees</h2><div class='bloc'><ul class='liste'>" +
+    d.passes.map(function (p) {
+      return "<li>" + ech(p.path.split(/[\\/]/).pop()) + " &mdash; mode " +
+             ech(p.mode) + ", " + p.n_cartes + " cartes</li>";
+    }).join("") + "</ul></div>";
+}
+
+function depot() {
+  var el = document.getElementById("app");
+  el.innerHTML = '<h1>Ordre du paquet</h1>' +
+    '<p class="sous">Aucune donnee chargee.</p>' +
+    '<div class="depot" id="zone"><h2>Depose un ordre.json ici</h2>' +
+    "<p>Le fichier produit par <code>order.py</code>. Rien n'est envoye nulle part, " +
+    "tout est lu dans le navigateur.</p>" +
+    '<input type="file" id="fichier" accept=".json"></div>';
+
+  var zone = document.getElementById("zone");
+  function lire(f) {
+    var r = new FileReader();
+    r.onload = function () {
+      try { rendre(JSON.parse(r.result)); }
+      catch (e) { alert("JSON illisible : " + e.message); }
+    };
+    r.readAsText(f);
+  }
+  document.getElementById("fichier").onchange = function (e) {
+    if (e.target.files[0]) lire(e.target.files[0]);
+  };
+  ["dragenter", "dragover"].forEach(function (ev) {
+    zone.addEventListener(ev, function (e) {
+      e.preventDefault(); zone.classList.add("actif");
+    });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    zone.addEventListener(ev, function (e) {
+      e.preventDefault(); zone.classList.remove("actif");
+    });
+  });
+  zone.addEventListener("drop", function (e) {
+    if (e.dataTransfer.files[0]) lire(e.dataTransfer.files[0]);
+  });
+}
+
+DONNEES ? rendre(DONNEES) : depot();
+</script>
+</body>
+</html>
